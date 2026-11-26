@@ -7,7 +7,7 @@ _POSTGRES_URL = "postgresql+psycopg2://app_user:secret@db.example.com:5432/resum
 
 
 def test_local_default_remains_sqlite():
-    s = Settings(debug=True)
+    s = Settings(_env_file=None, debug=True)
     assert s.database_url.startswith("sqlite")
     assert s.is_sqlite
     assert s.db_pool_size == 2
