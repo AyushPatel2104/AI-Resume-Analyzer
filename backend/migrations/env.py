@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 from app.config import get_settings
 from app.database import Base
 from app import models  # noqa: F401
+from migrations.alembic_config import prepare_database_url_for_alembic_ini
 
 config = context.config
 
@@ -17,7 +18,10 @@ target_metadata = Base.metadata
 settings = get_settings()
 _ini_url = config.get_main_option("sqlalchemy.url")
 if not _ini_url or _ini_url.startswith("driver://"):
-    config.set_main_option("sqlalchemy.url", settings.database_url)
+    config.set_main_option(
+        "sqlalchemy.url",
+        prepare_database_url_for_alembic_ini(settings.database_url),
+    )
 
 
 def run_migrations_offline() -> None:

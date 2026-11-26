@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
+from migrations.alembic_config import prepare_database_url_for_alembic_ini
 
 settings = get_settings()
 
@@ -43,7 +44,10 @@ def run_migrations() -> None:
     if settings.database_url.startswith("sqlite"):
         Path("./data").mkdir(parents=True, exist_ok=True)
     cfg = Config(str(_ALEMBIC_INI))
-    cfg.set_main_option("sqlalchemy.url", settings.database_url)
+    cfg.set_main_option(
+        "sqlalchemy.url",
+        prepare_database_url_for_alembic_ini(settings.database_url),
+    )
     command.upgrade(cfg, "head")
 
 
