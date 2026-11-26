@@ -37,6 +37,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Image HEALTHCHECK is liveness (/health). This stack has Postgres — optional readiness: GET /health/ready (configure on Render, not required for compose).
 
   frontend:
     build:

@@ -23,7 +23,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def _bool_default():
-    return sa.text("1")
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite":
+        return sa.text("1")
+    return sa.text("true")
 
 
 def _create_users() -> None:

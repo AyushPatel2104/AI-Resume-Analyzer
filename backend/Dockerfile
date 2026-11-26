@@ -24,6 +24,7 @@ USER appuser
 
 EXPOSE 8000
 
+# Liveness only — use /health/ready for Render (or compose) readiness when PostgreSQL must be probed.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${PORT:-8000}/health')" || exit 1
 

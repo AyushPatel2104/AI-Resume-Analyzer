@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import model_validator
+from pydantic import ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_PLACEHOLDER = "dev-only-insecure-jwt-secret-do-not-use-in-production"
@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 60 * 24 * 7
 
     database_url: str = "sqlite:///./data/resume_analyzer.db"
+    db_pool_size: int = 2
+    db_max_overflow: int = 2
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
@@ -96,6 +98,32 @@ class Settings(BaseSettings):
     def is_postgres(self) -> bool:
         return self.database_url.startswith("postgresql")
 
+    def _validate_production_database_url(self) -> None:
+        url = (self.database_url or "").strip()
+        if url.startswith("sqlite"):
+            raise ValueError(
+                "DATABASE_URL must be PostgreSQL when DEBUG=false. "
+                "SQLite is allowed for local development only (DEBUG=true)."
+            )
+        if not url.startswith("postgresql"):
+            raise ValueError(
+                "DATABASE_URL must use a postgresql:// or postgresql+psycopg2:// URL when DEBUG=false."
+            )
+        try:
+            from sqlalchemy.engine.url import make_url
+
+            parsed = make_url(url)
+        except Exception as exc:
+            raise ValueError("DATABASE_URL is not a valid SQLAlchemy database URL.") from exc
+        if not parsed.drivername.startswith("postgresql"):
+            raise ValueError("DATABASE_URL must use a PostgreSQL driver when DEBUG=false.")
+        if not parsed.host:
+            raise ValueError("DATABASE_URL must include a database host when DEBUG=false.")
+        if not parsed.database:
+            raise ValueError("DATABASE_URL must include a database name when DEBUG=false.")
+        if self.db_pool_size < 1 or self.db_max_overflow < 0:
+            raise ValueError("DB_POOL_SIZE must be at least 1 and DB_MAX_OVERFLOW must be non-negative.")
+
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
         if self.debug:
@@ -107,6 +135,7 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must not include '*' when DEBUG=false")
         if not self.cors_origin_list:
             raise ValueError("CORS_ORIGINS must list at least one frontend origin when DEBUG=false")
+        self._validate_production_database_url()
         if (self.storage_backend or "local").strip().lower() == "supabase":
             if not (self.supabase_url or "").strip():
                 raise ValueError("SUPABASE_URL is required when STORAGE_BACKEND=supabase and DEBUG=false")
@@ -117,6 +146,25 @@ class Settings(BaseSettings):
         return self
 
 
+def _format_settings_validation_error(exc: ValidationError) -> str:
+    parts: list[str] = []
+    for err in exc.errors():
+        if err.get("type") == "value_error":
+            error = err.get("ctx", {}).get("error")
+            if isinstance(error, ValueError):
+                parts.append(str(error))
+                continue
+        loc = ".".join(str(x) for x in err.get("loc", ()))
+        if loc:
+            parts.append(f"{loc}: invalid configuration value")
+        else:
+            parts.append("invalid configuration value")
+    return "; ".join(parts) if parts else "Invalid application configuration."
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        raise RuntimeError(_format_settings_validation_error(exc)) from None

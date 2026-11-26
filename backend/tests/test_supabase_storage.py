@@ -219,6 +219,7 @@ def test_production_supabase_config_required():
             debug=False,
             jwt_secret_key="x" * 32,
             cors_origins="https://app.example.com",
+            database_url="postgresql+psycopg2://user:pass@db.example.com:5432/postgres",
             storage_backend="supabase",
         )
 

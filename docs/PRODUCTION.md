@@ -11,8 +11,9 @@ Browser → Vercel (Next.js) → HTTPS → Render (FastAPI) → PostgreSQL
 
 ## A. Implemented in code
 
-- `DATABASE_URL` drives SQLAlchemy + Alembic (SQLite dev, PostgreSQL production).
-- Production config validation: `DEBUG=false` requires `JWT_SECRET_KEY` (≥32 chars) and explicit `CORS_ORIGINS` (no `*`).
+- `DATABASE_URL` drives SQLAlchemy + Alembic (SQLite for local dev/tests when `DEBUG=true`; PostgreSQL required when `DEBUG=false`).
+- Production config validation: `DEBUG=false` requires PostgreSQL `DATABASE_URL` (SQLite rejected), `JWT_SECRET_KEY` (≥32 chars), and explicit `CORS_ORIGINS` (no `*`).
+- PostgreSQL connection pool defaults: `DB_POOL_SIZE=2`, `DB_MAX_OVERFLOW=2` (SQLAlchemy; SQLite ignores pool sizing).
 - Alembic-only schema changes; startup runs `alembic upgrade head`.
 - Safe migration `002_applications`: skips create if table already exists (no auto-drop of data).
 - Storage abstraction (`StorageProvider`) — `local` (dev) or `supabase` (durable private bucket). See [STORAGE.md](STORAGE.md).
@@ -29,7 +30,9 @@ Set on **Render** (backend):
 
 | Variable | Required | Notes |
 |----------|----------|--------|
-| `DATABASE_URL` | Yes | `postgresql+psycopg2://...` from your DB provider |
+| `DATABASE_URL` | Yes | PostgreSQL only when `DEBUG=false`. Use your provider URL; do not use SQLite in production. |
+| `DB_POOL_SIZE` | Optional | Default `2` (PostgreSQL / pooled backends) |
+| `DB_MAX_OVERFLOW` | Optional | Default `2` |
 | `JWT_SECRET_KEY` | Yes | Random ≥32 characters |
 | `DEBUG` | Yes | `false` |
 | `CORS_ORIGINS` | Yes | Comma-separated Vercel preview/production URLs |
@@ -53,6 +56,7 @@ Optional backend: `OPENAI_API_KEY` (Career Assistant polish only).
 
 - End-to-end login, upload, analyze, applications on deployed URLs.
 - PostgreSQL connectivity from Render to your DB host (SSL/firewall).
+- Fresh production database: run `alembic upgrade head` once on empty PostgreSQL — never copy or overwrite local SQLite data.
 - CORS preflight from Vercel origin to API.
 - Confirm resume files after Render redeploy (local disk expectation).
 
@@ -75,13 +79,32 @@ alembic upgrade head
 
 Application startup also runs migrations. Do not use `create_all()` in production.
 
+Use a **new** PostgreSQL database for production. Local `./data/resume_analyzer.db` and uploads stay on your machine only.
+
+## Supabase PostgreSQL connection modes
+
+Copy the exact **host**, **username**, and **connection string** from **Supabase Dashboard → Connect**. Do not invent pooler hostnames or credentials in env files.
+
+| Mode | Port | Notes |
+|------|------|--------|
+| **Shared Session pooler** (preferred for Render FastAPI) | **5432** | Long-lived workers; our initial production default |
+| Shared Transaction pooler | **6543** | Transaction-pooling mode; optional, not the default for this app |
+| Direct connection | **5432** | Bypasses pooler; IPv4/IPv6 reachability depends on your host (use Dashboard guidance) |
+
+Use `postgresql+psycopg2://` in `DATABASE_URL` if your copied string uses `postgresql://` — add the `+psycopg2` driver prefix.
+
+- Keep SSL query params from the Dashboard string (e.g. `sslmode=require`); the app passes `DATABASE_URL` through unchanged.
+- Pool tuning on Render free tier: `DB_POOL_SIZE=2`, `DB_MAX_OVERFLOW=2`.
+
 ## Health checks
 
 - **Liveness:** `GET /health` → `{"status":"ok"}`
 - **Readiness:** `GET /health/ready` → includes database probe
 - Legacy: `GET /api/v1/health`
 
-Configure Render health check path to `/health` or `/health/ready`.
+Configure Render **readiness** to `GET /health/ready` (database `SELECT 1`). Use `GET /health` only for liveness (process up, no DB probe).
+
+**Docker image `HEALTHCHECK`:** uses `GET /health` (liveness) so a container can stay healthy when you run SQLite locally (`DEBUG=true`) without a Postgres sidecar. The bundled `docker-compose.yml` stack still uses Postgres; readiness is available at `/health/ready` for manual checks or platform config on hosts that expose the API.
 
 ## Rate limiting
 

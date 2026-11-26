@@ -16,16 +16,31 @@ client = TestClient(app)
 
 def test_jwt_secret_required_when_debug_false():
     with pytest.raises(ValidationError):
-        Settings(debug=False, jwt_secret_key=None, cors_origins="https://app.example.com")
+        Settings(
+            debug=False,
+            jwt_secret_key=None,
+            cors_origins="https://app.example.com",
+            database_url="postgresql+psycopg2://user:pass@db.example.com:5432/postgres",
+        )
 
 
 def test_cors_wildcard_rejected_in_production():
     with pytest.raises(ValidationError):
-        Settings(debug=False, jwt_secret_key="x" * 32, cors_origins="*")
+        Settings(
+            debug=False,
+            jwt_secret_key="x" * 32,
+            cors_origins="*",
+            database_url="postgresql+psycopg2://user:pass@db.example.com:5432/postgres",
+        )
 
 
 def test_production_settings_accepts_explicit_origins():
-    s = Settings(debug=False, jwt_secret_key="x" * 32, cors_origins="https://app.example.com")
+    s = Settings(
+        debug=False,
+        jwt_secret_key="x" * 32,
+        cors_origins="https://app.example.com",
+        database_url="postgresql+psycopg2://user:pass@db.example.com:5432/postgres?sslmode=require",
+    )
     assert "https://app.example.com" in s.cors_origin_list
 
 
@@ -35,6 +50,7 @@ def test_production_supabase_settings_requires_credentials():
             debug=False,
             jwt_secret_key="x" * 32,
             cors_origins="https://app.example.com",
+            database_url="postgresql+psycopg2://user:pass@db.example.com:5432/postgres",
             storage_backend="supabase",
             supabase_url="https://example.supabase.co",
         )
