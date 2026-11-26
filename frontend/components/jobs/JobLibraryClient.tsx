@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { colors } from "@/constants/colors";
 import { radius } from "@/constants/radius";
 import { spacing } from "@/constants/spacing";
 import { textStyles } from "@/constants/typography";
-import { createJob, previewJobImport } from "@/services/api";
+import { createJob, fetchJobs, previewJobImport } from "@/services/api";
 import type { JobImportPreview, JobSummary } from "@/types/api";
 
 type Props = {
@@ -19,6 +19,7 @@ type Mode = "url" | "manual";
 
 export function JobLibraryClient({ initialJobs }: Props) {
   const router = useRouter();
+  const [jobs, setJobs] = useState(initialJobs);
   const [mode, setMode] = useState<Mode>("url");
   const [url, setUrl] = useState("");
   const [preview, setPreview] = useState<JobImportPreview | null>(null);
@@ -27,6 +28,20 @@ export function JobLibraryClient({ initialJobs }: Props) {
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchJobs()
+      .then((data) => {
+        if (!cancelled) setJobs(data);
+      })
+      .catch(() => {
+        /* list errors handled by empty state + user actions */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const onFetchPreview = useCallback(async () => {
     setError(null);
@@ -175,11 +190,11 @@ export function JobLibraryClient({ initialJobs }: Props) {
         ) : null}
       </div>
 
-      {initialJobs.length === 0 ? (
+      {jobs.length === 0 ? (
         <p style={{ color: colors.surface.foregroundMuted, fontSize: textStyles.bodySmall.fontSize }}>No saved jobs yet.</p>
       ) : (
         <ul className="flex flex-col" style={{ gap: spacing[3] }}>
-          {initialJobs.map((job) => (
+          {jobs.map((job) => (
             <li
               key={job.id}
               style={{

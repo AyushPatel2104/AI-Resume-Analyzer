@@ -1,26 +1,22 @@
 import { ContentCard } from "@/components/dashboard/ContentCard";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
-import { Sidebar } from "@/components/dashboard/Sidebar";
-import { colors } from "@/constants/colors";
-import { textStyles } from "@/constants/typography";
+import { SettingsAccountClient } from "@/components/settings/SettingsAccountClient";
 
 export default function SettingsPage() {
   return (
     <DashboardShell
+      activePath="/dashboard/settings"
       header={
         <DashboardHeader
-          description="Account and workspace preferences will live here in a future release."
+          description="Manage your profile, password, and account."
           eyebrow="Settings"
-          title="Settings"
+          title="Account"
         />
       }
-      sidebar={<Sidebar activePath="/dashboard/settings" />}
     >
-      <ContentCard title="Coming soon">
-        <p style={{ color: colors.surface.foregroundMuted, fontSize: textStyles.bodySmall.fontSize }}>
-          Profile settings, notifications, and integrations are not part of this phase.
-        </p>
+      <ContentCard description="Email cannot be changed in this release." title="Account management">
+        <SettingsAccountClient />
       </ContentCard>
     </DashboardShell>
   );

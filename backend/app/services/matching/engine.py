@@ -4,7 +4,12 @@ from typing import Any
 from app.config import Settings
 from app.schemas import MatchComponents, MatchResult, ParsedProfile, SkillGapItem
 from app.services.job_normalization import normalize_job_requirements
-from app.services.matching.explanations import build_recommendations, build_skill_gaps, build_strengths_weaknesses
+from app.services.matching.explanations import (
+    build_recommendations,
+    build_skill_gaps,
+    build_strengths_weaknesses,
+    extraction_likely_unreliable,
+)
 from app.services.matching.scoring import weighted_overall
 from app.services.matching.semantic_similarity import compute_semantic_signal
 from app.services.matching.signals import (
@@ -54,12 +59,11 @@ def compute_match_v2(
         "education": education["score"] if education["available"] else None,
         "project": projects["score"],
         "seniority": seniority["score"] if seniority["available"] else None,
-        "required_coverage": skill_data["required_coverage"],
-        "preferred_coverage": skill_data["preferred_coverage"],
         "keyword": keyword["score"],
     }
 
     weighted = weighted_overall(components_for_score, settings)
+    extraction_unreliable = extraction_likely_unreliable(resume_text, profile)
     strengths, weaknesses = build_strengths_weaknesses(
         skill_data=skill_data,
         semantic_score=semantic_score,
@@ -69,9 +73,12 @@ def compute_match_v2(
         education=education,
         projects=projects,
         seniority=seniority,
+        extraction_unreliable=extraction_unreliable,
     )
-    gaps = build_skill_gaps(skill_data)
-    recommendations = build_recommendations(skill_data, profile, job_description)
+    gaps = build_skill_gaps(skill_data, extraction_unreliable=extraction_unreliable)
+    recommendations = build_recommendations(
+        skill_data, profile, job_description, extraction_unreliable=extraction_unreliable
+    )
 
     legacy_matched = list(dict.fromkeys(skill_data["matched_required_skills"] + skill_data["matched_preferred_skills"]))
     legacy_missing = skill_data["missing_required_skills"] or skill_data["missing_preferred_skills"]

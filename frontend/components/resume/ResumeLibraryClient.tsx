@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { colors } from "@/constants/colors";
 import { radius } from "@/constants/radius";
 import { spacing } from "@/constants/spacing";
 import { textStyles } from "@/constants/typography";
-import { uploadResume } from "@/services/api";
+import { useToast } from "@/components/common/ToastProvider";
+import { downloadResumeFile, fetchResumes, uploadResume } from "@/services/api";
 import type { ResumeSummary } from "@/types/api";
 
 const ACCEPT = ".pdf,.docx";
@@ -19,10 +20,26 @@ type Props = {
 
 export function ResumeLibraryClient({ initialResumes }: Props) {
   const router = useRouter();
+  const { showToast } = useToast();
+  const [resumes, setResumes] = useState(initialResumes);
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchResumes()
+      .then((data) => {
+        if (!cancelled) setResumes(data);
+      })
+      .catch(() => {
+        /* errors surface on upload / navigation */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const onUpload = useCallback(
     async (event: React.FormEvent) => {
@@ -38,12 +55,27 @@ export function ResumeLibraryClient({ initialResumes }: Props) {
         router.push(`/dashboard/resumes/${created.id}`);
         router.refresh();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Upload failed.");
+        const message = err instanceof Error ? err.message : "Upload failed.";
+        setError(message);
+        showToast({ id: "resume-upload", message, variant: "error" });
       } finally {
         setLoading(false);
       }
     },
-    [file, name, router],
+    [file, name, router, showToast],
+  );
+
+  const onDownload = useCallback(
+    async (resumeId: string, originalFilename: string, fileType: string) => {
+      try {
+        await downloadResumeFile(resumeId, originalFilename, fileType);
+        showToast({ id: `resume-download-${resumeId}`, message: "Download started.", variant: "success" });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not download resume.";
+        showToast({ id: `resume-download-${resumeId}`, message, variant: "error" });
+      }
+    },
+    [showToast],
   );
 
   return (
@@ -87,13 +119,13 @@ export function ResumeLibraryClient({ initialResumes }: Props) {
         </button>
       </form>
 
-      {initialResumes.length === 0 ? (
+      {resumes.length === 0 ? (
         <p style={{ color: colors.surface.foregroundMuted, fontSize: textStyles.bodySmall.fontSize }}>
           No resumes yet — upload your resume to build your profile.
         </p>
       ) : (
         <ul className="flex flex-col" style={{ gap: spacing[3] }}>
-          {initialResumes.map((resume) => (
+          {resumes.map((resume) => (
             <li
               key={resume.id}
               style={{
@@ -110,6 +142,14 @@ export function ResumeLibraryClient({ initialResumes }: Props) {
                 {resume.original_filename} · {resume.skills_count} skills · Updated{" "}
                 {new Date(resume.updated_at).toLocaleString()}
               </p>
+              <button
+                className="mt-2 rounded-md border px-2 py-1 text-sm disabled:opacity-60"
+                onClick={() => void onDownload(resume.id, resume.original_filename, resume.file_type)}
+                style={{ borderColor: colors.surface.border, color: colors.surface.foreground }}
+                type="button"
+              >
+                Download
+              </button>
             </li>
           ))}
         </ul>

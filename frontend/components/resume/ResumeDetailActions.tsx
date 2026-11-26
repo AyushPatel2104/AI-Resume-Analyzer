@@ -4,41 +4,69 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
+import { useToast } from "@/components/common/ToastProvider";
 import { colors } from "@/constants/colors";
 import { radius } from "@/constants/radius";
 import { spacing } from "@/constants/spacing";
 import { textStyles } from "@/constants/typography";
-import { deleteResume, renameResume } from "@/services/api";
+import { deleteResume, downloadResumeFile, renameResume } from "@/services/api";
 
 type Props = {
   resumeId: string;
   initialName: string;
+  originalFilename: string;
+  fileType: string;
 };
 
-export function ResumeDetailActions({ resumeId, initialName }: Props) {
+const actionButtonStyle: React.CSSProperties = {
+  alignSelf: "flex-start",
+  borderRadius: radius.medium,
+  fontSize: textStyles.label.fontSize,
+  fontWeight: textStyles.label.fontWeight,
+  paddingBlock: spacing[2],
+  paddingInline: spacing[4],
+};
+
+export function ResumeDetailActions({ resumeId, initialName, originalFilename, fileType }: Props) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [name, setName] = useState(initialName);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const onDownload = useCallback(async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await downloadResumeFile(resumeId, originalFilename, fileType);
+      showToast({ id: "resume-download", message: "Download started.", variant: "success" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not download resume.";
+      setError(message);
+      showToast({ id: "resume-download", message, variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }, [fileType, originalFilename, resumeId, showToast]);
 
   const onRename = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
       setError(null);
-      setMessage(null);
       setBusy(true);
       try {
         await renameResume(resumeId, name.trim());
-        setMessage("Resume renamed.");
+        showToast({ id: "resume-rename", message: "Resume renamed.", variant: "success" });
         router.refresh();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Rename failed.");
+        const message = err instanceof Error ? err.message : "Rename failed.";
+        setError(message);
+        showToast({ id: "resume-rename", message, variant: "error" });
       } finally {
         setBusy(false);
       }
     },
-    [name, resumeId, router],
+    [name, resumeId, router, showToast],
   );
 
   const onDelete = useCallback(async () => {
@@ -49,13 +77,16 @@ export function ResumeDetailActions({ resumeId, initialName }: Props) {
     setBusy(true);
     try {
       await deleteResume(resumeId);
+      showToast({ id: "resume-delete", message: "Resume deleted.", variant: "success" });
       router.push("/dashboard/resumes");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed.");
+      const message = err instanceof Error ? err.message : "Delete failed.";
+      setError(message);
+      showToast({ id: "resume-delete", message, variant: "error" });
       setBusy(false);
     }
-  }, [resumeId, router]);
+  }, [resumeId, router, showToast]);
 
   return (
     <div
@@ -71,14 +102,9 @@ export function ResumeDetailActions({ resumeId, initialName }: Props) {
       <Link
         href={`/dashboard/applications?resume=${resumeId}`}
         style={{
-          alignSelf: "flex-start",
-          borderRadius: radius.medium,
+          ...actionButtonStyle,
           border: `1px solid ${colors.surface.border}`,
           color: colors.surface.foreground,
-          fontSize: textStyles.label.fontSize,
-          fontWeight: textStyles.label.fontWeight,
-          paddingBlock: spacing[2],
-          paddingInline: spacing[4],
         }}
       >
         Track application
@@ -87,18 +113,28 @@ export function ResumeDetailActions({ resumeId, initialName }: Props) {
       <Link
         href={`/dashboard/analyze?resume=${resumeId}`}
         style={{
-          alignSelf: "flex-start",
+          ...actionButtonStyle,
           backgroundColor: colors.brand.DEFAULT,
-          borderRadius: radius.medium,
           color: colors.brand.foreground,
-          fontSize: textStyles.label.fontSize,
-          fontWeight: textStyles.label.fontWeight,
-          paddingBlock: spacing[2],
-          paddingInline: spacing[4],
         }}
       >
         Analyze this resume
       </Link>
+
+      <button
+        className="self-start rounded-lg border px-3 py-2 disabled:opacity-60"
+        disabled={busy}
+        onClick={onDownload}
+        style={{
+          ...actionButtonStyle,
+          border: `1px solid ${colors.surface.border}`,
+          backgroundColor: colors.surface.background,
+          color: colors.surface.foreground,
+        }}
+        type="button"
+      >
+        Download original file
+      </button>
 
       <form className="flex flex-col" onSubmit={onRename} style={{ gap: spacing[2] }}>
         <label style={{ fontSize: textStyles.label.fontSize }}>Rename</label>
@@ -130,9 +166,6 @@ export function ResumeDetailActions({ resumeId, initialName }: Props) {
         Delete resume
       </button>
 
-      {message ? (
-        <p style={{ color: colors.brand.accent, fontSize: textStyles.caption.fontSize }}>{message}</p>
-      ) : null}
       {error ? <p style={{ color: colors.semantic.error, fontSize: textStyles.caption.fontSize }}>{error}</p> : null}
     </div>
   );

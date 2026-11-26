@@ -1,0 +1,10 @@
+# Optional local semantic job-resume matching (not required for core API/tests).
+# Install only when enabling SEMANTIC_MODEL_ENABLED=true in backend/.env.
+#
+# From backend/:
+#   pip install -r requirements.txt -r requirements-semantic.txt
+#
+# sentence-transformers pulls PyTorch as a dependency (large download on first use).
+# Default matcher uses TF-IDF only; semantic stays off until you opt in.
+
+sentence-transformers>=3.0.0,<4.0.0

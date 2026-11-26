@@ -12,10 +12,12 @@ from app.config import get_settings
 from app.database import get_db, init_db
 from app.exception_handlers import register_exception_handlers
 from app.logging_config import configure_logging
+from app.middleware.csrf_enforcement import CsrfEnforcementMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.schemas import HealthResponse
+from app.services.csrf import CSRF_RESPONSE_HEADER
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +68,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[CSRF_RESPONSE_HEADER],
     )
+    app.add_middleware(CsrfEnforcementMiddleware)
 
     @app.get("/health")
     def liveness() -> dict[str, str]:

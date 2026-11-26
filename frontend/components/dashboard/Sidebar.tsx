@@ -37,15 +37,25 @@ const navigationItems: SidebarNavigationItem[] = [
   { label: "Settings", href: "/dashboard/settings", match: (path) => path.startsWith("/dashboard/settings") },
 ];
 
-export function Sidebar({ activePath = "/dashboard" }: { activePath?: string }) {
+export function Sidebar({
+  activePath = "/dashboard",
+  onNavigate,
+  variant = "desktop",
+}: {
+  activePath?: string;
+  onNavigate?: () => void;
+  variant?: "desktop" | "mobile";
+}) {
+  const isMobileDrawer = variant === "mobile";
+  const Shell = isMobileDrawer ? "div" : "aside";
   return (
-    <aside
-      className="lg:sticky lg:top-0 lg:h-screen"
+    <Shell
+      className={isMobileDrawer ? "h-[calc(100vh-4.5rem)] overflow-y-auto" : "lg:sticky lg:top-0 lg:h-screen"}
       style={{
         backgroundColor: colors.surface.background,
-        borderBottom: `1px solid ${colors.surface.border}`,
-        borderRight: `1px solid ${colors.surface.border}`,
-        zIndex: zIndex.sticky,
+        borderBottom: isMobileDrawer ? undefined : `1px solid ${colors.surface.border}`,
+        borderRight: isMobileDrawer ? undefined : `1px solid ${colors.surface.border}`,
+        zIndex: isMobileDrawer ? undefined : zIndex.sticky,
       }}
     >
       <div
@@ -59,6 +69,7 @@ export function Sidebar({ activePath = "/dashboard" }: { activePath?: string }) 
           aria-label="AI Resume Analyzer dashboard"
           className="flex items-center gap-3"
           href="/"
+          onClick={onNavigate}
           style={{ color: colors.surface.foreground }}
         >
           <span
@@ -91,7 +102,7 @@ export function Sidebar({ activePath = "/dashboard" }: { activePath?: string }) 
               const isActive = item.match(activePath);
               return (
                 <li key={item.label}>
-                  <SidebarLink href={item.href} isActive={isActive}>
+                  <SidebarLink href={item.href} isActive={isActive} onNavigate={onNavigate}>
                     {item.label}
                   </SidebarLink>
                 </li>
@@ -101,7 +112,11 @@ export function Sidebar({ activePath = "/dashboard" }: { activePath?: string }) 
         </nav>
 
         <div style={{ marginTop: spacing[2] }}>
-          <SidebarLink href="/dashboard/analyze" isActive={activePath.startsWith("/dashboard/analyze")}>
+          <SidebarLink
+            href="/dashboard/analyze"
+            isActive={activePath.startsWith("/dashboard/analyze")}
+            onNavigate={onNavigate}
+          >
             New analysis
           </SidebarLink>
         </div>
@@ -142,7 +157,7 @@ export function Sidebar({ activePath = "/dashboard" }: { activePath?: string }) 
           </div>
         </section>
       </div>
-    </aside>
+    </Shell>
   );
 }
 
@@ -151,17 +166,20 @@ function SidebarLink({
   className,
   href,
   isActive = false,
+  onNavigate,
 }: {
   children: ReactNode;
   className?: string;
   href: string;
   isActive?: boolean;
+  onNavigate?: () => void;
 }) {
   return (
     <Link
       aria-current={isActive ? "page" : undefined}
       className={cn("flex min-h-10 items-center px-3 transition-colors", className)}
       href={href}
+      onClick={onNavigate}
       style={{
         backgroundColor: isActive ? colors.brand.accentMuted : "transparent",
         borderRadius: radius.medium,

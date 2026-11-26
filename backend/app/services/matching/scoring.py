@@ -1,5 +1,12 @@
+"""
+Weighted match scoring (V2).
+
+`skill_score` is already a blend of required (70%) and preferred (30%) coverage
+from `skill_signal`. Required/preferred coverage values are exposed on
+`MatchComponents` for explainability but must not enter `weighted_overall` again.
+"""
+
 from dataclasses import dataclass
-from typing import Any
 
 from app.config import Settings
 

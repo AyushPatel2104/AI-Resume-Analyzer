@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal, init_db
 from app.main import app
 from app.models import Analysis, Resume
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
@@ -20,6 +21,7 @@ def _register_token() -> str:
         json={"email": email, "password": "Secret123", "full_name": "Resume Tester"},
     )
     assert response.status_code == 201, response.text
+    clear_client_auth_cookies(client)
     return response.json()["access_token"]
 
 
@@ -274,6 +276,7 @@ def test_analyze_with_existing_resume_id():
         "/api/v1/auth/register",
         json={"email": email, "password": "Secret123"},
     )
+    clear_client_auth_cookies(client)
     token = reg.json()["access_token"]
     user_id = reg.json()["user"]["id"]
     resume = _upload_docx(token)
@@ -305,6 +308,7 @@ def test_analyze_stores_authenticated_user_id():
         "/api/v1/auth/register",
         json={"email": f"own-{uuid.uuid4().hex[:8]}@example.com", "password": "Secret123"},
     )
+    clear_client_auth_cookies(client)
     token = reg.json()["access_token"]
     user_id = reg.json()["user"]["id"]
     resume = _upload_docx(token)

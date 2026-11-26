@@ -9,6 +9,7 @@ import { radius } from "@/constants/radius";
 import { spacing } from "@/constants/spacing";
 import { textStyles } from "@/constants/typography";
 import { loginUser, registerUser } from "@/services/api";
+import { getSafeReturnPathOrDefault } from "@/services/session-recovery";
 
 type AuthMode = "login" | "signup";
 
@@ -17,7 +18,7 @@ const PASSWORD_HINT = "At least 8 characters with one letter and one number.";
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "/dashboard";
+  const nextPath = getSafeReturnPathOrDefault(searchParams.get("next") ?? "/dashboard");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

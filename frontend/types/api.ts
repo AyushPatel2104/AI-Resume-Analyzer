@@ -203,6 +203,19 @@ export type LoginRequest = {
   password: string;
 };
 
+export type UserProfileUpdateRequest = {
+  full_name?: string | null;
+};
+
+export type ChangePasswordRequest = {
+  current_password: string;
+  new_password: string;
+};
+
+export type DeleteAccountRequest = {
+  password: string;
+};
+
 export type IntelligenceRecommendation = {
   category: string;
   severity: string;

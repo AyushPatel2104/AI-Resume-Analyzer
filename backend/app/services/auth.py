@@ -1,6 +1,8 @@
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from fastapi import HTTPException
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
@@ -9,6 +11,19 @@ from app.config import Settings
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 TOKEN_TYPE = "bearer"
+
+_PASSWORD_LETTER = re.compile(r"[A-Za-z]")
+_PASSWORD_DIGIT = re.compile(r"\d")
+
+
+def validate_password_strength(password: str) -> None:
+    if len(password) < 8:
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters.")
+    if not _PASSWORD_LETTER.search(password) or not _PASSWORD_DIGIT.search(password):
+        raise HTTPException(
+            status_code=422,
+            detail="Password must include at least one letter and one number.",
+        )
 
 
 def normalize_email(email: str) -> str:
@@ -31,7 +46,8 @@ def create_access_token(settings: Settings, subject: str, expires_delta: timedel
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def decode_access_token(settings: Settings, token: str) -> str | None:
+def parse_verified_access_token(settings: Settings, token: str) -> tuple[str, int] | None:
+    """Return (subject, exp_unix) for a verified access JWT, or None if invalid or expired."""
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
     except JWTError:
@@ -41,4 +57,14 @@ def decode_access_token(settings: Settings, token: str) -> str | None:
     sub = payload.get("sub")
     if not isinstance(sub, str) or not sub:
         return None
-    return sub
+    exp = payload.get("exp")
+    if not isinstance(exp, (int, float)):
+        return None
+    return sub, int(exp)
+
+
+def decode_access_token(settings: Settings, token: str) -> str | None:
+    parsed = parse_verified_access_token(settings, token)
+    if not parsed:
+        return None
+    return parsed[0]

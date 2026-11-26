@@ -7,17 +7,27 @@ import { colors } from "@/constants/colors";
 import { radius } from "@/constants/radius";
 import { spacing } from "@/constants/spacing";
 import { textStyles } from "@/constants/typography";
-import { logoutUser } from "@/services/api";
+import { logoutUser, SessionSecurityError } from "@/services/api";
 
 export function LogoutButton() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onLogout = useCallback(async () => {
+    setError(null);
     setLoading(true);
     try {
       await logoutUser();
       router.replace("/login");
+    } catch (err) {
+      const message =
+        err instanceof SessionSecurityError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Could not sign out.";
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -39,6 +49,11 @@ export function LogoutButton() {
       type="button"
     >
       {loading ? "Signing out…" : "Sign out"}
+      {error ? (
+        <span className="mt-1 block" role="alert" style={{ color: colors.semantic.error }}>
+          {error}
+        </span>
+      ) : null}
     </button>
   );
 }

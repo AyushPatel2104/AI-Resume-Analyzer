@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.database import init_db
 from app.main import app
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
@@ -17,6 +18,7 @@ def _register_and_token() -> str:
         json={"email": email, "password": "Secret123", "full_name": "API Tester"},
     )
     assert response.status_code == 201, response.text
+    clear_client_auth_cookies(client)
     return response.json()["access_token"]
 
 

@@ -1,31 +1,40 @@
-export const AUTH_COOKIE_NAME = "access_token";
-const STORAGE_KEY = "access_token";
+import { clearCsrfToken } from "@/services/csrf-token";
 
-const cookieMaxAgeSeconds = 60 * 60 * 24 * 7;
+/** Legacy client storage key — removed in B2d; only cleared, never written. */
+const LEGACY_STORAGE_KEY = "access_token";
+
+let sessionActive = false;
 
 function isBrowser(): boolean {
   return typeof window !== "undefined";
 }
 
-export function getClientAccessToken(): string | null {
-  if (!isBrowser()) return null;
-  return window.localStorage.getItem(STORAGE_KEY);
+/** Clears any pre-B2d Bearer token the browser may still have in localStorage. */
+export function purgeLegacyClientTokens(): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    /* ignore quota / private mode */
+  }
 }
 
-export function setAuthSession(accessToken: string): void {
+/** Marks the tab as authenticated after cookie-backed `/auth/me` or login/register. */
+export function markAuthSessionActive(): void {
   if (!isBrowser()) return;
-  window.localStorage.setItem(STORAGE_KEY, accessToken);
-  document.cookie = `${AUTH_COOKIE_NAME}=${encodeURIComponent(accessToken)}; path=/; max-age=${cookieMaxAgeSeconds}; samesite=lax`;
+  sessionActive = true;
+  purgeLegacyClientTokens();
+}
+
+/** Frontend session hint only — HttpOnly auth lives on the API host. */
+export function hasAuthSessionHint(): boolean {
+  if (!isBrowser()) return false;
+  return sessionActive;
 }
 
 export function clearAuthSession(): void {
   if (!isBrowser()) return;
-  window.localStorage.removeItem(STORAGE_KEY);
-  document.cookie = `${AUTH_COOKIE_NAME}=; path=/; max-age=0; samesite=lax`;
-}
-
-export function authHeaders(accessToken?: string | null): HeadersInit {
-  const token = accessToken ?? getClientAccessToken();
-  if (!token) return {};
-  return { Authorization: `Bearer ${token}` };
+  sessionActive = false;
+  purgeLegacyClientTokens();
+  clearCsrfToken();
 }

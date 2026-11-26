@@ -9,16 +9,20 @@ from app.database import SessionLocal, init_db
 from app.main import app
 from app.models import Analysis, Job, Resume, User
 from app.services.auth import verify_password
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
 
 def _register(email: str | None = None, password: str = "Secret123", full_name: str = "Test User"):
     email = email or f"user-{uuid.uuid4().hex[:8]}@example.com"
-    return client.post(
+    response = client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": password, "full_name": full_name},
     )
+    if response.status_code == 201:
+        clear_client_auth_cookies(client)
+    return response
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -102,7 +106,8 @@ def test_me_authenticated():
 
 def test_me_unauthenticated():
     init_db()
-    response = client.get("/api/v1/auth/me")
+    isolated = TestClient(app)
+    response = isolated.get("/api/v1/auth/me")
     assert response.status_code == 401
 
 
@@ -116,7 +121,8 @@ def test_analyze_requires_authentication():
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
     }
-    response = client.post("/api/v1/analyze", files=files, data={"job_description": jd})
+    isolated = TestClient(app)
+    response = isolated.post("/api/v1/analyze", files=files, data={"job_description": jd})
     assert response.status_code == 401
 
 

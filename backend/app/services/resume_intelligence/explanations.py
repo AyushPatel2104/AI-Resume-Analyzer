@@ -1,5 +1,24 @@
 from app.schemas import IntelligenceRecommendation
 
+_EXTRACTION_RISK_TITLES = frozenset(
+    {
+        "Very little extractable text",
+        "Fragmented text structure",
+        "Repeated character runs",
+        "Duplicated section headings",
+    }
+)
+
+
+def parsing_limits_extraction(parsing_risks: list[dict]) -> bool:
+    """True when text-level parsing risks mean structured fields may be incomplete."""
+    for risk in parsing_risks:
+        if risk.get("level") not in {"likely", "detected"}:
+            continue
+        if risk.get("title") in _EXTRACTION_RISK_TITLES:
+            return True
+    return False
+
 
 def _rec(category: str, severity: str, title: str, explanation: str, evidence: str) -> IntelligenceRecommendation:
     return IntelligenceRecommendation(
@@ -50,7 +69,13 @@ def build_recommendations(
     for issue in content.get("issues", [])[:3]:
         recs.append(_rec("Summary", "Suggestion", "Improve summary/content clarity", issue, issue))
 
+    limits_extraction = parsing_limits_extraction(parsing_risks)
     for issue in skills.get("issues", [])[:3]:
+        if limits_extraction and "No skills" in issue:
+            issue = (
+                "Structured skills were not reliably extracted from the parsed text; "
+                "your file may still list skills that ATS parsers missed."
+            )
         recs.append(_rec("Skills", "Important", "Improve skills section", issue, issue))
 
     for issue in experience.get("issues", [])[:4]:
@@ -85,22 +110,43 @@ def build_recommendations(
 
     if job_keywords and job_keywords.get("mode") == "job_specific":
         for term in job_keywords.get("missing_required_terms", [])[:5]:
-            recs.append(
-                _rec(
-                    "Job alignment",
-                    "Critical",
-                    f"Missing required job term: {term}",
-                    f"The selected job lists '{term}' as required but it was not clearly detected on this resume.",
-                    f"Required term gap: {term}",
+            if limits_extraction:
+                recs.append(
+                    _rec(
+                        "Job alignment",
+                        "Suggestion",
+                        f"Could not verify required job term: {term}",
+                        (
+                            f"The job lists '{term}' as required, but parsing quality is low — "
+                            "confirm whether it is truly absent in your resume file."
+                        ),
+                        f"Unverified required term: {term}",
+                    )
+                )
+            else:
+                recs.append(
+                    _rec(
+                        "Job alignment",
+                        "Critical",
+                        f"Missing required job term: {term}",
+                        f"The selected job lists '{term}' as required but it was not clearly detected on this resume.",
+                        f"Required term gap: {term}",
+                    )
+                )
+        for term in job_keywords.get("missing_preferred_terms", [])[:3]:
+            detail = (
+                f"'{term}' is preferred for the selected job and is not clearly present."
+                if not limits_extraction
+                else (
+                    f"'{term}' is preferred; low extraction quality — verify in the source file before assuming it is missing."
                 )
             )
-        for term in job_keywords.get("missing_preferred_terms", [])[:3]:
             recs.append(
                 _rec(
                     "Job alignment",
                     "Suggestion",
-                    f"Missing preferred job term: {term}",
-                    f"'{term}' is preferred for the selected job and is not clearly present.",
+                    f"Missing preferred job term: {term}" if not limits_extraction else f"Could not verify preferred term: {term}",
+                    detail,
                     f"Preferred term gap: {term}",
                 )
             )

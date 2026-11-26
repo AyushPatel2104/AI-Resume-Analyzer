@@ -15,6 +15,7 @@ from app.services.career_assistant.providers import DeterministicCareerAssistant
 from app.services.career_assistant.rewriting import rewrite_bullet
 from app.services.career_assistant.validation import find_new_measurable_claims, sanitize_rewrite_or_raise
 from app.models import Job, Resume
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
@@ -26,6 +27,7 @@ def _register_token() -> str:
         json={"email": email, "password": "Secret123", "full_name": "Career Tester"},
     )
     assert response.status_code == 201, response.text
+    clear_client_auth_cookies(client)
     return response.json()["access_token"]
 
 
@@ -99,7 +101,8 @@ def test_career_review_requires_auth():
     init_db()
     token = _register_token()
     resume = _upload(token)
-    response = client.post("/api/v1/career-assistant/review", json={"resume_id": resume["id"]})
+    isolated = TestClient(app)
+    response = isolated.post("/api/v1/career-assistant/review", json={"resume_id": resume["id"]})
     assert response.status_code == 401
 
 

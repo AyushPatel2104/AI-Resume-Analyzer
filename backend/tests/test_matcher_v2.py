@@ -4,7 +4,11 @@ from app.config import Settings
 from app.schemas import ParsedProfile
 from app.services.matching.engine import compute_match_v2
 from app.services.matching.skill_normalization import normalize_token
-from app.services.matching.semantic_similarity import compute_semantic_signal
+from app.services.matching.semantic_similarity import (
+    _embedding_cache,
+    clear_embedding_cache,
+    compute_semantic_signal,
+)
 from app.services.job_normalization import normalize_job_requirements
 
 
@@ -171,7 +175,10 @@ def test_explainable_strengths_and_gaps():
 
 
 def test_gap_severity_classification():
-    profile = _profile(skills=["Python"], raw_text_preview="Python")
+    profile = _profile(
+        skills=["Python"],
+        raw_text_preview="Python backend engineer with API experience. " * 8,
+    )
     norm = {"required_skills": ["kubernetes"], "preferred_skills": ["react"], "jd_skills_detected": ["kubernetes", "react"]}
     result = compute_match_v2(profile.raw_text_preview, profile, "Kubernetes required, React preferred", _settings(), norm)
     severities = {g.severity for g in result.skill_gaps}
@@ -193,3 +200,121 @@ def test_missing_signals_do_not_become_perfect():
     assert result.overall_score <= 100
     assert result.components
     assert result.components.experience_score is None
+
+
+def test_increasing_required_skill_coverage_does_not_reduce_score():
+    jd = "Python, FastAPI, and PostgreSQL required for backend APIs."
+    norm = {
+        "required_skills": ["python", "fastapi", "postgresql"],
+        "preferred_skills": [],
+        "jd_skills_detected": ["python", "fastapi", "postgresql"],
+    }
+    low = _profile(skills=["Python"], raw_text_preview="Python developer")
+    high = _profile(skills=["Python", "FastAPI", "PostgreSQL"], raw_text_preview="Python FastAPI PostgreSQL")
+    s_low = compute_match_v2(low.raw_text_preview, low, jd, _settings(), norm).overall_score
+    s_high = compute_match_v2(high.raw_text_preview, high, jd, _settings(), norm).overall_score
+    assert s_high >= s_low
+
+
+def test_increasing_preferred_skill_coverage_does_not_reduce_score():
+    jd = "Python required. Preferred Docker and Redis."
+    norm = {
+        "required_skills": ["python"],
+        "preferred_skills": ["docker", "redis"],
+        "jd_skills_detected": ["python", "docker", "redis"],
+    }
+    low = _profile(skills=["Python"], raw_text_preview="Python")
+    high = _profile(skills=["Python", "Docker", "Redis"], raw_text_preview="Python Docker Redis")
+    s_low = compute_match_v2(low.raw_text_preview, low, jd, _settings(), norm).overall_score
+    s_high = compute_match_v2(high.raw_text_preview, high, jd, _settings(), norm).overall_score
+    assert s_high >= s_low
+
+
+def test_empty_resume_does_not_receive_misleading_high_score():
+    profile = _profile(raw_text_preview="", skills=[], experience=[], education=[], projects=[])
+    jd = "Senior Python FastAPI engineer. Required: Python, FastAPI, Kubernetes, PostgreSQL, Docker."
+    norm = {
+        "required_skills": ["python", "fastapi", "kubernetes", "postgresql", "docker"],
+        "preferred_skills": ["redis"],
+        "jd_skills_detected": ["python", "fastapi", "kubernetes", "postgresql", "docker", "redis"],
+        "seniority_level": "senior",
+        "education_requirements": ["bachelor"],
+    }
+    result = compute_match_v2(profile.raw_text_preview, profile, jd, _settings(), norm)
+    assert result.overall_score < 45.0
+
+
+def test_weights_applied_exclude_duplicate_coverage_components():
+    profile = _profile(skills=["Python", "FastAPI"], raw_text_preview="Python FastAPI")
+    norm = {"required_skills": ["python", "fastapi"], "preferred_skills": ["docker"], "jd_skills_detected": ["python", "fastapi", "docker"]}
+    result = compute_match_v2(profile.raw_text_preview, profile, "Python FastAPI Docker", _settings(), norm)
+    assert result.components
+    assert "required_coverage" not in result.components.weights_applied
+    assert "preferred_coverage" not in result.components.weights_applied
+    assert "skill" in result.components.weights_applied
+    assert result.components.required_coverage >= 0
+
+
+def test_explanations_reflect_score_components():
+    profile = _profile(skills=["Python"], raw_text_preview="Python developer")
+    norm = {"required_skills": ["python", "kubernetes"], "jd_skills_detected": ["python", "kubernetes"]}
+    result = compute_match_v2(profile.raw_text_preview, profile, "Python and Kubernetes required", _settings(), norm)
+    assert any("TF-IDF" in s or "Python" in s for s in result.strengths)
+    gap_items = {g.item for g in result.skill_gaps}
+    assert any("Kubernetes" in i for i in gap_items)
+
+
+def test_fragmented_resume_softens_skill_gaps():
+    profile = _profile(skills=[], raw_text_preview="hi")
+    norm = {"required_skills": ["python"], "jd_skills_detected": ["python"]}
+    result = compute_match_v2("hi", profile, "Python required", _settings(), norm)
+    assert result.skill_gaps
+    assert all(g.severity != "critical" for g in result.skill_gaps)
+
+
+def test_semantic_cache_hit_returns_identical_result(monkeypatch):
+    clear_embedding_cache()
+    settings = Settings(semantic_model_enabled=True, semantic_cache_max_entries=8)
+
+    class FakeModel:
+        calls = 0
+
+        def encode(self, texts, normalize_embeddings=True):
+            type(self).calls += 1
+            return [[1.0, 0.0], [0.0, 1.0]]
+
+    monkeypatch.setattr("app.services.matching.semantic_similarity._load_sentence_model", lambda _name: FakeModel())
+    r1 = compute_semantic_signal("alpha resume", "alpha job", settings)
+    r2 = compute_semantic_signal("alpha resume", "alpha job", settings)
+    assert r1 == r2
+    assert FakeModel.calls == 1
+
+
+def test_semantic_cache_bounded_eviction(monkeypatch):
+    clear_embedding_cache()
+    settings = Settings(semantic_model_enabled=True, semantic_cache_max_entries=2)
+
+    class FakeModel:
+        def encode(self, texts, normalize_embeddings=True):
+            return [[1.0, 0.0], [0.0, 1.0]]
+
+    monkeypatch.setattr("app.services.matching.semantic_similarity._load_sentence_model", lambda _name: FakeModel())
+    compute_semantic_signal("resume-a", "job-a", settings)
+    compute_semantic_signal("resume-b", "job-b", settings)
+    assert len(_embedding_cache) == 2
+    compute_semantic_signal("resume-c", "job-c", settings)
+    assert len(_embedding_cache) == 2
+
+
+def test_semantic_load_failure_falls_back_without_raising(monkeypatch):
+    settings = Settings(semantic_model_enabled=True)
+    clear_embedding_cache()
+
+    def _boom(_name):
+        raise ImportError("sentence_transformers not installed")
+
+    monkeypatch.setattr("app.services.matching.semantic_similarity._load_sentence_model", _boom)
+    sem, text, method = compute_semantic_signal("python api", "python role", settings)
+    assert sem is None
+    assert method == "text_similarity_only"
+    assert 0 <= text <= 100

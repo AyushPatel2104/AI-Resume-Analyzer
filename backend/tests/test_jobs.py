@@ -13,6 +13,7 @@ from app.main import app
 from app.models import Analysis
 from app.services.job_url_fetch import JobUrlFetchError, fetch_public_job_html
 from app.services.job_url_security import JobUrlSecurityError, validate_public_http_url
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
@@ -35,6 +36,7 @@ def _register_token() -> str:
         json={"email": email, "password": "Secret123", "full_name": "Job Tester"},
     )
     assert response.status_code == 201, response.text
+    clear_client_auth_cookies(client)
     return response.json()["access_token"]
 
 

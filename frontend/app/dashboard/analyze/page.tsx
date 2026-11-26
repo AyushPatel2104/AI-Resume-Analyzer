@@ -2,13 +2,13 @@ import { Suspense } from "react";
 
 import { DashboardHeader, DashboardHeaderAction } from "@/components/dashboard/DashboardHeader";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
-import { Sidebar } from "@/components/dashboard/Sidebar";
 import { AnalyzeForm } from "@/components/resume/AnalyzeForm";
 import { ContentCard } from "@/components/dashboard/ContentCard";
 
 export default function AnalyzePage() {
   return (
     <DashboardShell
+      activePath="/dashboard/analyze"
       header={
         <DashboardHeader
           actions={
@@ -21,7 +21,6 @@ export default function AnalyzePage() {
           title="Resume & job match analysis"
         />
       }
-      sidebar={<Sidebar activePath="/dashboard/analyze" />}
     >
       <ContentCard
         description="Uses your Resume Library and Job Library — add items under Resumes or Jobs first."

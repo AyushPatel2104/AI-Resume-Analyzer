@@ -1,9 +1,13 @@
 from functools import lru_cache
 
-from pydantic import ValidationError, model_validator
+from typing import Literal
+
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_PLACEHOLDER = "dev-only-insecure-jwt-secret-do-not-use-in-production"
+
+_AUTH_COOKIE_SAMESITE = Literal["lax", "strict", "none"]
 
 
 class Settings(BaseSettings):
@@ -18,6 +22,15 @@ class Settings(BaseSettings):
     jwt_secret_key: str | None = None
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60 * 24 * 7
+    csrf_token_expire_minutes: int = 60 * 24 * 7
+    csrf_enforcement_enabled: bool = True
+
+    auth_cookie_name: str = "access_token"
+    auth_cookie_httponly: bool = True
+    auth_cookie_secure: bool | None = Field(default=None)
+    auth_cookie_samesite: _AUTH_COOKIE_SAMESITE = "lax"
+    auth_cookie_path: str = "/"
+    auth_cookie_domain: str | None = None
 
     database_url: str = "sqlite:///./data/resume_analyzer.db"
     db_pool_size: int = 2
@@ -53,6 +66,7 @@ class Settings(BaseSettings):
 
     semantic_model_enabled: bool = False
     semantic_model_name: str = "all-MiniLM-L6-v2"
+    semantic_cache_max_entries: int = 256
 
     match_weight_skill: float = 0.22
     match_weight_semantic: float = 0.14
@@ -81,6 +95,61 @@ class Settings(BaseSettings):
     @property
     def allowed_extension_set(self) -> set[str]:
         return {e.strip().lower() for e in self.allowed_extensions.split(",") if e.strip()}
+
+    @field_validator("csrf_token_expire_minutes")
+    @classmethod
+    def _validate_csrf_token_expire_minutes(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("CSRF_TOKEN_EXPIRE_MINUTES must be at least 1")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_csrf_not_longer_than_jwt(self) -> "Settings":
+        if self.csrf_token_expire_minutes > self.jwt_access_token_expire_minutes:
+            raise ValueError(
+                "CSRF_TOKEN_EXPIRE_MINUTES must not exceed JWT_ACCESS_TOKEN_EXPIRE_MINUTES"
+            )
+        return self
+
+    @field_validator("auth_cookie_samesite", mode="before")
+    @classmethod
+    def _normalize_auth_cookie_samesite(cls, value: object) -> str:
+        if value is None:
+            return "lax"
+        normalized = str(value).strip().lower()
+        if normalized not in {"lax", "strict", "none"}:
+            raise ValueError("AUTH_COOKIE_SAMESITE must be one of: lax, strict, none")
+        return normalized
+
+    @field_validator("auth_cookie_path", mode="before")
+    @classmethod
+    def _normalize_auth_cookie_path(cls, value: object) -> str:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return "/"
+        path = str(value).strip()
+        if not path.startswith("/"):
+            raise ValueError("AUTH_COOKIE_PATH must start with '/'")
+        return path
+
+    @field_validator("auth_cookie_domain", mode="before")
+    @classmethod
+    def _normalize_auth_cookie_domain(cls, value: object) -> str | None:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        domain = str(value).strip()
+        if "*" in domain:
+            raise ValueError("AUTH_COOKIE_DOMAIN must not contain wildcards")
+        return domain
+
+    @property
+    def auth_cookie_secure_resolved(self) -> bool:
+        if self.auth_cookie_secure is not None:
+            return self.auth_cookie_secure
+        return not self.debug
+
+    @property
+    def auth_cookie_max_age_seconds(self) -> int:
+        return int(self.jwt_access_token_expire_minutes) * 60
 
     @property
     def jwt_secret(self) -> str:
@@ -135,6 +204,16 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must not include '*' when DEBUG=false")
         if not self.cors_origin_list:
             raise ValueError("CORS_ORIGINS must list at least one frontend origin when DEBUG=false")
+        if not self.auth_cookie_httponly:
+            raise ValueError("AUTH_COOKIE_HTTPONLY must be true when DEBUG=false")
+        if not self.auth_cookie_secure_resolved:
+            raise ValueError("AUTH_COOKIE_SECURE must be true when DEBUG=false")
+        if self.auth_cookie_samesite not in {"lax", "strict", "none"}:
+            raise ValueError("AUTH_COOKIE_SAMESITE must be lax, strict, or none when DEBUG=false")
+        if self.auth_cookie_domain and "*" in self.auth_cookie_domain:
+            raise ValueError("AUTH_COOKIE_DOMAIN must not contain wildcards when DEBUG=false")
+        if not self.csrf_enforcement_enabled:
+            raise ValueError("CSRF_ENFORCEMENT_ENABLED must be true when DEBUG=false")
         self._validate_production_database_url()
         if (self.storage_backend or "local").strip().lower() == "supabase":
             if not (self.supabase_url or "").strip():

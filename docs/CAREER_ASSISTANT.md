@@ -1,63 +1,25 @@
-# Career Assistant
+# Career Assistant — product model
 
-## Purpose
+## What ships today
 
-The Career Assistant turns **Resume Intelligence** and **Match V2** outputs into actionable guidance: what is weak, why it matters, and fact-safe rewrite suggestions. It does not replace stored resumes automatically.
+Career Assistant is **deterministic, grounded coaching** over data already in this product:
 
-## Architecture
+- Parsed resume profile and Resume Intelligence signals
+- Optional saved job and job match scores
+- The `rule_based` provider (`app/services/career_assistant/providers/rule_based.py`)
 
-```
-POST /api/v1/career-assistant/*
-        │
-        ▼
-  career_assistant/engine.py  (auth + ownership in routes)
-        │
-        ├── context.py      → resume, intelligence, optional job + match
-        ├── suggestions.py  → reviews (deterministic)
-        ├── rewriting.py    → summary/bullet/project/skills rewrites
-        ├── validation.py   → anti-hallucination checks
-        └── providers.py    → Deterministic + optional OpenAI (validated fallback)
-```
+**“Ask”** (`POST /api/v1/career/ask`) is **not** open-ended chat. The engine routes messages with keyword/intent heuristics to structured actions (review, rewrite, match explanation). Responses are built from stored analysis output, not from a paid third-party LLM.
 
-Structured context is built from parsed profile and existing analyzers — not raw database dumps to the client.
+The UI labels provider name where shown. Do not market Ask as general AI chat.
 
-## Supported actions
+## Future conversational provider (design sketch, not implemented)
 
-| Endpoint | Action |
-|----------|--------|
-| `POST /review` | Resume or job-specific review |
-| `POST /rewrite-summary` | Summary rewrite from verified facts |
-| `POST /rewrite-bullet` | Experience bullet rewrite |
-| `POST /rewrite-project` | Project description rewrite |
-| `POST /skills` | Skills grouping/presentation |
-| `POST /ask` | Grounded Q&A (maps to review/rewrite intents) |
+Smallest safe evolution path:
 
-## Resume Health vs Job Match vs Career Assistant
+1. Keep `get_career_assistant_provider(settings)` as the single factory.
+2. Add a `llm` provider behind feature flag + API key settings (no keys shipped in this repo).
+3. Limit LLM calls to **context already assembled** by `build_career_context()` (resume text, match, intelligence) with strict token caps.
+4. Preserve `rule_based` as default fallback when the flag is off or the provider errors.
+5. Expose `provider` in API responses and surface the same honesty in the UI.
 
-- **Resume Health** — ATS-readiness / completeness signal (Phase 6).
-- **Job Match** — Compatibility with a specific job (Match V2).
-- **Career Assistant** — Explains gaps and suggests wording using those signals; never merges scores.
-
-## Deterministic fallback
-
-`DeterministicCareerAssistantProvider` is always available. It uses intelligence components, match gaps, and template-based rewrites.
-
-## Optional provider
-
-If `OPENAI_API_KEY` is set (existing config), rewrites may call the same OpenAI-compatible endpoint as match recommendations. Output is **validated** (no new metrics/skills); on failure or unsafe output, the deterministic rewrite is returned.
-
-No new paid API dependency is required.
-
-## Fact-safety rules
-
-- Only use resume profile, stored text, job facts, and analysis outputs.
-- Never invent employers, titles, skills, certifications, education, or metrics.
-- Missing metrics → placeholders such as `[add measured improvement if available]`.
-- Job-required skills absent from the resume must not appear as if the candidate has them.
-
-## Limitations
-
-- Not unrestricted chat; `/ask` uses intent routing.
-- Does not regenerate PDF/DOCX files.
-- Cannot verify unlisted experience — user must confirm all suggestions.
-- Visual resume layout is not analyzed.
+No spend or external API wiring is included in the current release.

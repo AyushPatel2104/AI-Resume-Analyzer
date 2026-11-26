@@ -34,6 +34,28 @@ def test_cors_wildcard_rejected_in_production():
         )
 
 
+def test_production_rejects_disabled_csrf_enforcement():
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            debug=False,
+            jwt_secret_key="x" * 32,
+            cors_origins="https://app.example.com",
+            database_url="postgresql+psycopg2://user:pass@db.example.com:5432/postgres?sslmode=require",
+            csrf_enforcement_enabled=False,
+        )
+    assert "CSRF_ENFORCEMENT_ENABLED" in str(exc.value)
+
+
+def test_debug_allows_disabling_csrf_enforcement():
+    s = Settings(
+        _env_file=None,
+        debug=True,
+        jwt_secret_key="x" * 32,
+        csrf_enforcement_enabled=False,
+    )
+    assert s.csrf_enforcement_enabled is False
+
+
 def test_production_settings_accepts_explicit_origins():
     s = Settings(
         debug=False,
@@ -90,10 +112,12 @@ def test_path_traversal_filename_blocked():
 def test_upload_size_limit_enforced():
     init_db()
     email = f"up-{uuid.uuid4().hex[:8]}@example.com"
-    token = client.post(
+    register_client = TestClient(app)
+    token = register_client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": "Secret123", "full_name": "U"},
     ).json()["access_token"]
+    bearer_client = TestClient(app)
     doc = Document()
     doc.add_paragraph("Python FastAPI")
     buf = io.BytesIO()
@@ -108,7 +132,7 @@ def test_upload_size_limit_enforced():
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
     }
-    response = client.post(
+    response = bearer_client.post(
         "/api/v1/resumes",
         headers={"Authorization": f"Bearer {token}"},
         files=files,
@@ -138,11 +162,13 @@ def test_rate_limit_auth(monkeypatch):
 def test_ssrf_localhost_blocked():
     init_db()
     email = f"ssrf-{uuid.uuid4().hex[:8]}@example.com"
-    token = client.post(
+    register_client = TestClient(app)
+    token = register_client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": "Secret123"},
     ).json()["access_token"]
-    response = client.post(
+    bearer_client = TestClient(app)
+    response = bearer_client.post(
         "/api/v1/jobs/import/preview",
         headers={"Authorization": f"Bearer {token}"},
         json={"url": "http://127.0.0.1/job"},

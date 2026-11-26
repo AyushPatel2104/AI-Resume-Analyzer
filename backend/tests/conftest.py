@@ -43,6 +43,11 @@ from app.config import get_settings
 get_settings.cache_clear()
 
 
+def clear_client_auth_cookies(client) -> None:
+    """Drop auth cookies so Bearer-only tests avoid cookie CSRF requirements."""
+    client.cookies.clear()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _isolated_pytest_environment():
     apply_pytest_isolation_env()

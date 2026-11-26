@@ -15,9 +15,12 @@ from app.services.resume_intelligence.content_quality import content_quality
 from app.services.resume_intelligence.engine import analyze_resume_intelligence
 from app.services.resume_intelligence.experience_quality import experience_quality
 from app.services.resume_intelligence.impact import impact_analysis
+from app.services.resume_intelligence.explanations import build_recommendations
 from app.services.resume_intelligence.keywords import job_specific_keywords
+from app.services.resume_intelligence.project_quality import project_quality
 from app.services.resume_intelligence.sections import section_status
 from app.services.resume_intelligence.skills_quality import skills_quality
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
@@ -29,6 +32,7 @@ def _register_token() -> str:
         json={"email": email, "password": "Secret123", "full_name": "Intel Tester"},
     )
     assert response.status_code == 201, response.text
+    clear_client_auth_cookies(client)
     return response.json()["access_token"]
 
 
@@ -130,7 +134,8 @@ def test_intelligence_unauthenticated_rejected():
     init_db()
     token = _register_token()
     created = _upload_docx(token)
-    response = client.get(f"/api/v1/resumes/{created['id']}/intelligence")
+    isolated = TestClient(app)
+    response = isolated.get(f"/api/v1/resumes/{created['id']}/intelligence")
     assert response.status_code == 401
 
 
@@ -311,6 +316,34 @@ def test_job_specific_api_includes_separate_job_match():
     assert body["job_match"]["job_id"] == job_id
     assert 0 <= body["job_match"]["overall_score"] <= 100
     assert body["resume_health_score"] != body["job_match"]["overall_score"] or True
+
+
+def test_parsing_uncertainty_softens_job_alignment_recommendations():
+    profile = ParsedProfile(skills=[], raw_text_preview="py")
+    text = "py\napi\nsvc\n" * 4
+    risks = parsing_risk_signals(profile, text)
+    job = Job(
+        id=str(uuid.uuid4()),
+        user_id=str(uuid.uuid4()),
+        title="Backend",
+        company_name="Co",
+        job_description="Need Python and Go.",
+        normalized_requirements_json=json.dumps({"required_skills": ["python", "go"], "preferred_skills": ["redis"]}),
+    )
+    kw = job_specific_keywords(profile, text, job)
+    recs = build_recommendations(
+        section_status=section_status(profile, text),
+        parsing_risks=risks,
+        content=content_quality(profile, text),
+        skills=skills_quality(profile, text),
+        experience=experience_quality(profile),
+        projects=project_quality(profile),
+        impact=impact_analysis(profile, text),
+        job_keywords=kw,
+    )
+    titles = [r.title for r in recs]
+    assert not any(t.startswith("Missing required job term:") for t in titles)
+    assert any("Could not verify required job term:" in t for t in titles)
 
 
 def test_upload_without_experience_lowers_signals():

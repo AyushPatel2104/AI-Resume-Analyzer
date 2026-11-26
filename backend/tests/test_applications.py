@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.database import init_db
 from app.main import app
+from tests.conftest import clear_client_auth_cookies
 
 client = TestClient(app)
 
@@ -18,6 +19,7 @@ def _register_token() -> str:
         json={"email": email, "password": "Secret123", "full_name": "App Tester"},
     )
     assert response.status_code == 201, response.text
+    clear_client_auth_cookies(client)
     return response.json()["access_token"]
 
 
@@ -88,7 +90,8 @@ def test_create_requires_auth():
     token = _register_token()
     resume = _upload_resume(token)
     job = _create_job(token)
-    response = client.post(
+    isolated = TestClient(app)
+    response = isolated.post(
         "/api/v1/applications",
         json={"job_id": job["id"], "resume_id": resume["id"]},
     )
