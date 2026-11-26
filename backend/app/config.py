@@ -32,6 +32,10 @@ class Settings(BaseSettings):
 
     upload_dir: str = "./data/uploads"
     storage_backend: str = "local"
+    supabase_url: str | None = None
+    supabase_service_role_key: str | None = None
+    supabase_storage_bucket: str | None = None
+    supabase_storage_timeout_seconds: float = 30.0
 
     rate_limit_enabled: bool = True
     rate_limit_auth_per_minute: int = 20
@@ -103,6 +107,13 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must not include '*' when DEBUG=false")
         if not self.cors_origin_list:
             raise ValueError("CORS_ORIGINS must list at least one frontend origin when DEBUG=false")
+        if (self.storage_backend or "local").strip().lower() == "supabase":
+            if not (self.supabase_url or "").strip():
+                raise ValueError("SUPABASE_URL is required when STORAGE_BACKEND=supabase and DEBUG=false")
+            if not (self.supabase_service_role_key or "").strip():
+                raise ValueError("SUPABASE_SERVICE_ROLE_KEY is required when STORAGE_BACKEND=supabase and DEBUG=false")
+            if not (self.supabase_storage_bucket or "").strip():
+                raise ValueError("SUPABASE_STORAGE_BUCKET is required when STORAGE_BACKEND=supabase and DEBUG=false")
         return self
 
 

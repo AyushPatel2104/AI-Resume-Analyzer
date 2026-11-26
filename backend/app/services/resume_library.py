@@ -1,4 +1,5 @@
 import json
+import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
@@ -48,14 +49,25 @@ async def ingest_uploaded_resume(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     profile = extract_profile(resume_text)
+    resume_id = str(uuid.uuid4())
     storage = get_storage_provider(settings)
-    stored_path = storage.save_bytes(settings, data, safe_filename)
+    stored_path = storage.save_bytes(
+        settings,
+        data,
+        safe_filename,
+        owner_user_id=user.id,
+        object_id=resume_id,
+    )
+    if stored_path is None:
+        raise HTTPException(status_code=500, detail="Could not store resume file.")
+
     file_type = Path(safe_filename).suffix.lower() or ".unknown"
     name = (display_name.strip()[:255] if display_name and display_name.strip() else None) or (
         Path(safe_filename).stem[:255] or safe_filename
     )
 
     record = Resume(
+        id=resume_id,
         user_id=user.id,
         name=name,
         original_filename=safe_filename,
@@ -65,9 +77,14 @@ async def ingest_uploaded_resume(
         resume_text=resume_text,
         parsed_profile_json=json.dumps(profile.model_dump()),
     )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
+    try:
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+    except Exception as exc:
+        db.rollback()
+        storage.delete(settings, stored_path, owner_user_id=user.id)
+        raise HTTPException(status_code=500, detail="Could not save resume record.") from exc
     return record
 
 

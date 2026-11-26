@@ -15,7 +15,7 @@ Browser → Vercel (Next.js) → HTTPS → Render (FastAPI) → PostgreSQL
 - Production config validation: `DEBUG=false` requires `JWT_SECRET_KEY` (≥32 chars) and explicit `CORS_ORIGINS` (no `*`).
 - Alembic-only schema changes; startup runs `alembic upgrade head`.
 - Safe migration `002_applications`: skips create if table already exists (no auto-drop of data).
-- Storage abstraction (`StorageProvider` / `local` backend) — swap for object storage later.
+- Storage abstraction (`StorageProvider`) — `local` (dev) or `supabase` (durable private bucket). See [STORAGE.md](STORAGE.md).
 - SSRF-hardened job URL import (existing Phase 4, regression tests).
 - In-memory rate limits (configurable, single-instance limitation documented).
 - Security headers, request IDs, safe 500 responses when `DEBUG=false`.
@@ -34,8 +34,11 @@ Set on **Render** (backend):
 | `DEBUG` | Yes | `false` |
 | `CORS_ORIGINS` | Yes | Comma-separated Vercel preview/production URLs |
 | `PORT` | Auto | Render sets `PORT`; Dockerfile uses `${PORT}` |
-| `STORAGE_BACKEND` | Yes | `local` only today — see storage warning |
-| `UPLOAD_DIR` | Optional | Writable path on instance (ephemeral) |
+| `STORAGE_BACKEND` | Yes | `supabase` recommended for durable resume files; `local` is ephemeral on Render |
+| `SUPABASE_URL` | Yes (if supabase) | Project API URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes (if supabase) | Server-only; never in frontend |
+| `SUPABASE_STORAGE_BUCKET` | Yes (if supabase) | Private bucket name |
+| `UPLOAD_DIR` | Optional | Local/`STORAGE_BACKEND=local` only |
 | `RATE_LIMIT_*` | Optional | Tune per traffic |
 
 Set on **Vercel** (frontend):
@@ -55,7 +58,9 @@ Optional backend: `OPENAI_API_KEY` (Career Assistant polish only).
 
 ## Storage limitation
 
-`STORAGE_BACKEND=local` stores files on the container filesystem. **Render Free disk is not durable** — redeploys can delete uploads. The app logs a warning when `DEBUG=false` and local storage is used. Production resume persistence requires plugging a durable `StorageProvider` (S3-compatible, etc.) — not included in $0 scope.
+`STORAGE_BACKEND=local` stores files on the container filesystem. **Render Free disk is not durable** — redeploys can delete uploads. The app logs a warning when `DEBUG=false` and local storage is used.
+
+For production, set `STORAGE_BACKEND=supabase` and configure Supabase Storage (private bucket + server-side service role). Details: [STORAGE.md](STORAGE.md).
 
 ## Database backups
 
@@ -89,7 +94,7 @@ In-process token bucket per client IP and route group. Returns **429** when exce
 - [ ] Explicit `CORS_ORIGINS` (your Vercel URLs only)
 - [ ] No secrets in `NEXT_PUBLIC_*`
 - [ ] PostgreSQL credentials only in `DATABASE_URL` on host
-- [ ] Plan for durable resume storage before relying on uploads in production
+- [ ] `STORAGE_BACKEND=supabase` with private bucket and service role only on Render
 
 ## CI
 

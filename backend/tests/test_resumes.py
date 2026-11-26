@@ -1,5 +1,6 @@
 import io
 import uuid
+from unittest.mock import patch
 
 from docx import Document
 from fastapi.testclient import TestClient
@@ -156,6 +157,83 @@ def test_delete_own_resume():
     assert deleted.status_code == 204
     missing = client.get(f"/api/v1/resumes/{created['id']}", headers=_headers(token))
     assert missing.status_code == 404
+
+
+def test_download_own_resume_file():
+    init_db()
+    token = _register_token()
+    created = _upload_docx(token)
+    response = client.get(f"/api/v1/resumes/{created['id']}/file", headers=_headers(token))
+    assert response.status_code == 200
+    assert len(response.content) > 0
+    disposition = response.headers.get("content-disposition", "")
+    assert "attachment" in disposition.lower()
+    assert "filename*=" in disposition
+
+
+def test_download_content_disposition_sanitized(tmp_path, monkeypatch):
+    init_db()
+    get_settings = __import__("app.config", fromlist=["get_settings"]).get_settings
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    token = _register_token()
+    files = {
+        "resume": (
+            'bad"name\r\n.docx',
+            _make_docx_bytes(),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+    }
+    created = client.post("/api/v1/resumes", headers=_headers(token), files=files).json()
+    response = client.get(f"/api/v1/resumes/{created['id']}/file", headers=_headers(token))
+    assert response.status_code == 200
+    header = response.headers.get("content-disposition", "")
+    assert "\r" not in header
+    assert "\n" not in header
+
+
+def test_delete_resume_fails_when_storage_delete_fails():
+    init_db()
+    token = _register_token()
+    created = _upload_docx(token)
+
+    with patch("app.api.routes.resumes.get_storage_provider") as mock_provider:
+        storage = mock_provider.return_value
+        storage.delete.return_value = False
+        response = client.delete(f"/api/v1/resumes/{created['id']}", headers=_headers(token))
+
+    assert response.status_code == 503
+    still_there = client.get(f"/api/v1/resumes/{created['id']}", headers=_headers(token))
+    assert still_there.status_code == 200
+
+
+def test_delete_resume_fails_when_db_commit_fails():
+    init_db()
+    token = _register_token()
+    created = _upload_docx(token)
+
+    with patch("app.api.routes.resumes.get_storage_provider") as mock_provider:
+        storage = mock_provider.return_value
+        storage.delete.return_value = True
+
+        def fail_commit():
+            raise RuntimeError("db commit failed")
+
+        with patch.object(Session, "commit", side_effect=fail_commit):
+            response = client.delete(f"/api/v1/resumes/{created['id']}", headers=_headers(token))
+
+    assert response.status_code == 500
+    still_there = client.get(f"/api/v1/resumes/{created['id']}", headers=_headers(token))
+    assert still_there.status_code == 200
+
+
+def test_cannot_download_other_users_resume_file():
+    init_db()
+    token_a = _register_token()
+    token_b = _register_token()
+    created = _upload_docx(token_a)
+    forbidden = client.get(f"/api/v1/resumes/{created['id']}/file", headers=_headers(token_b))
+    assert forbidden.status_code == 404
 
 
 def test_cannot_access_other_users_resume():

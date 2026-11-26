@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     configure_logging(settings)
-    Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+    if (settings.storage_backend or "local").strip().lower() == "local":
+        Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
     if settings.is_sqlite:
         Path("./data").mkdir(parents=True, exist_ok=True)
     if settings.storage_backend == "local" and not settings.debug:

@@ -29,6 +29,17 @@ def test_production_settings_accepts_explicit_origins():
     assert "https://app.example.com" in s.cors_origin_list
 
 
+def test_production_supabase_settings_requires_credentials():
+    with pytest.raises(ValidationError):
+        Settings(
+            debug=False,
+            jwt_secret_key="x" * 32,
+            cors_origins="https://app.example.com",
+            storage_backend="supabase",
+            supabase_url="https://example.supabase.co",
+        )
+
+
 def test_liveness_health():
     init_db()
     response = client.get("/health")
@@ -54,7 +65,9 @@ def test_security_headers_present():
 def test_path_traversal_filename_blocked():
     storage = LocalFileStorage()
     settings = get_settings()
-    path = storage.save_bytes(settings, b"data", "../../etc/passwd")
+    path = storage.save_bytes(
+        settings, b"data", "../../etc/passwd", owner_user_id="user-test", object_id="resume-test"
+    )
     assert path is None
 
 
