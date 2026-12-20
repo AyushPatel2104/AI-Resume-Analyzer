@@ -112,13 +112,21 @@ class SupabaseStorage:
                 content=data,
                 headers=headers,
             )
-        except httpx.TimeoutException:
-            logger.warning("supabase_storage upload timeout bucket=%s", bucket)
+        except httpx.TimeoutException as exc:
+            logger.warning(
+                "supabase_storage upload timeout bucket=%s error_type=%s",
+                bucket,
+                type(exc).__name__,
+            )
             return None
-        except httpx.HTTPError:
-            logger.warning("supabase_storage upload network_error bucket=%s", bucket)
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "supabase_storage upload network_error bucket=%s error_type=%s detail=%s",
+                bucket,
+                type(exc).__name__,
+                str(exc)[:250],
+            )
             return None
-
         if response.status_code not in {200, 201}:
             logger.warning(
                 "supabase_storage upload failed status=%s bucket=%s",
